@@ -29,18 +29,18 @@ func TestRunExecutesNamedWaveAndTask(t *testing.T) {
 `)
 
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"wave", "selected", "later"}, &stdout, &stderr, dir, nil); code != 0 {
+	if code := run([]string{"wave", "selected", "later", "--verbose"}, &stdout, &stderr, dir, nil); code != 0 {
 		t.Fatalf("wave exit code = %d, stderr = %q", code, stderr.String())
 	}
-	if got := stdout.String(); got != "wave-outputlater-output" {
+	if got := stdout.String(); !strings.Contains(got, "\n\nwave-output") || !strings.Contains(got, "\n\nlater-output") || strings.Index(got, "wave-output") > strings.Index(got, "later-output") {
 		t.Fatalf("wave output = %q, want selected waves in supplied order", got)
 	}
 	stdout.Reset()
 	stderr.Reset()
-	if code := run([]string{"task", "standalone"}, &stdout, &stderr, dir, nil); code != 0 {
+	if code := run([]string{"task", "standalone", "--verbose"}, &stdout, &stderr, dir, nil); code != 0 {
 		t.Fatalf("task exit code = %d, stderr = %q", code, stderr.String())
 	}
-	if got := stdout.String(); got != "task-output" {
+	if got := stdout.String(); !strings.Contains(got, "\n\ntask-output") {
 		t.Fatalf("task output = %q, want task-output", got)
 	}
 }
@@ -100,10 +100,10 @@ func TestRefreshSyncAndOfflineCache(t *testing.T) {
 
 	stdout.Reset()
 	stderr.Reset()
-	if code := run([]string{"task", "cached"}, &stdout, &stderr, dir, nil); code != 0 {
+	if code := run([]string{"task", "cached", "--verbose"}, &stdout, &stderr, dir, nil); code != 0 {
 		t.Fatalf("offline task exit code = %d, stderr = %q", code, stderr.String())
 	}
-	if stdout.String() != "cached" {
+	if !strings.Contains(stdout.String(), "\n\ncached") {
 		t.Fatalf("offline task output = %q", stdout.String())
 	}
 	if _, err := os.Stat(commandMarker); err != nil {
@@ -177,20 +177,20 @@ func TestImportedFolderRunsOfflineFromCacheAndProjectTaskUsesProjectDir(t *testi
 
 	stdout.Reset()
 	stderr.Reset()
-	if code := run([]string{"task", "project-cwd"}, &stdout, &stderr, dir, nil); code != 0 {
+	if code := run([]string{"task", "project-cwd", "--verbose"}, &stdout, &stderr, dir, nil); code != 0 {
 		t.Fatalf("project task exit code = %d, stderr = %q", code, stderr.String())
 	}
-	if got := strings.TrimSpace(stdout.String()); got != dir {
+	if got := stdout.String(); !strings.Contains(got, "\n\n"+dir+"\n") {
 		t.Fatalf("project task cwd = %q, want project directory %q", got, dir)
 	}
 
 	stdout.Reset()
 	stderr.Reset()
-	if code := run([]string{"task", "cached"}, &stdout, &stderr, dir, nil); code != 0 {
+	if code := run([]string{"task", "cached", "--verbose"}, &stdout, &stderr, dir, nil); code != 0 {
 		t.Fatalf("offline imported task exit code = %d, stderr = %q", code, stderr.String())
 	}
 	want := cacheDirs[0] + "\noffline payload\n"
-	if got := stdout.String(); got != want {
+	if got := stdout.String(); !strings.Contains(got, "\n\n"+want) {
 		t.Fatalf("offline imported task output = %q, want cached-folder output %q", got, want)
 	}
 	if provider.resolves != 1 || provider.fetches != 2 {
@@ -289,19 +289,21 @@ func TestInsituControlFilesKeepProjectAndRemoteWorkingDirectories(t *testing.T) 
 	}
 	for _, test := range []struct {
 		args []string
-		want string
+		want []string
 	}{
-		{[]string{"task", "local"}, "project-"},
-		{[]string{"task", "remote"}, "remote"},
-		{[]string{"wave", "setup"}, "project-remote"},
+		{[]string{"task", "local", "--verbose"}, []string{"project-"}},
+		{[]string{"task", "remote", "--verbose"}, []string{"remote"}},
+		{[]string{"wave", "setup", "--verbose"}, []string{"project-", "remote"}},
 	} {
 		stdout.Reset()
 		stderr.Reset()
 		if code := run(test.args, &stdout, &stderr, dir, nil); code != 0 {
 			t.Fatalf("%v exit code = %d, stderr = %q", test.args, code, stderr.String())
 		}
-		if stdout.String() != test.want {
-			t.Fatalf("%v output = %q, want %q", test.args, stdout.String(), test.want)
+		for _, want := range test.want {
+			if !strings.Contains(stdout.String(), "\n\n"+want) {
+				t.Fatalf("%v output = %q, missing %q", test.args, stdout.String(), want)
+			}
 		}
 	}
 }
@@ -313,7 +315,7 @@ func TestInsituIncompleteConfigDoesNotFallBackToRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"task", "local"}, &stdout, &stderr, dir, nil); code != 0 || stdout.String() != "root" {
+	if code := run([]string{"task", "local", "--verbose"}, &stdout, &stderr, dir, nil); code != 0 || !strings.Contains(stdout.String(), "\n\nroot") {
 		t.Fatalf("unrelated directory prevented root fallback: code = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
 	}
 	if err := os.WriteFile(filepath.Join(controlDir, "insitu.yml"), []byte("waves: []\n"), 0o644); err != nil {
@@ -328,6 +330,7 @@ func TestInsituIncompleteConfigDoesNotFallBackToRoot(t *testing.T) {
 
 func project(t *testing.T, config, inventory string) string {
 	t.Helper()
+	t.Setenv("GITHUB_ACTIONS", "false")
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "insitu.yml"), []byte(config), 0o644); err != nil {
 		t.Fatal(err)

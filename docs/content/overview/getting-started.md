@@ -11,12 +11,26 @@ GitHub InSitu is a GitHub CLI extension for running task commands declared in
 
 ```sh
 gh insitu wave checks deploy
+gh insitu run checks deploy
 gh insitu task build
 gh insitu fetch
 gh insitu fetch --sync
 ```
 
-`wave` runs only the named waves, in argument order. `fetch` resolves current
+`wave` and `run` are aliases and run only the named waves, in argument order.
+The `run` alias supports existing command lines during migration. Successful
+task output is hidden by default locally; use `--verbose` to show it. Failed
+task output is always shown. In GitHub Actions, task output is shown and each
+task receives a pending, success, or failure commit status using its ID as the
+status context. The workflow token needs `statuses: write`.
+
+Use `gh insitu run checks --mark-pending` in GitHub Actions to set pending
+statuses for all tasks in the selected waves without executing them. This option
+is not available outside GitHub Actions. Status-reporting failures fail the
+command rather than silently skipping a status. Both `run` and `wave` accept
+`--verbose`, `--append-only`, and `--mark-pending`; output is append-only.
+
+`fetch` resolves current
 remote references and refreshes `insitu.inventory.lock`; `fetch --sync` uses the
 existing lock without resolving newer revisions. Running a task or wave never
 changes the lock.

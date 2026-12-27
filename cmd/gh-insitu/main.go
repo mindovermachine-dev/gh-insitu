@@ -14,8 +14,9 @@ import (
 )
 
 const usage = `Usage:
-  gh insitu wave <wave-id> [<wave-id>...]
-  gh insitu task <task-id>
+  gh insitu wave <wave-id> [<wave-id>...] [--verbose] [--mark-pending]
+  gh insitu run <wave-id> [<wave-id>...] [--verbose] [--mark-pending]
+  gh insitu task <task-id> [--verbose]
   gh insitu fetch [--sync]
 
 Run configured InSitu tasks and waves, or refresh/sync remote inventories.
@@ -37,27 +38,10 @@ func run(args []string, stdout, stderr io.Writer, projectDir string, provider in
 
 	ctx := context.Background()
 	switch args[0] {
-	case "wave":
-		if len(args) < 2 {
-			fmt.Fprint(stderr, usage)
-			return 2
-		}
-		project, err := loadProject(ctx, projectDir, provider)
-		if err != nil {
-			return reportError(stderr, err)
-		}
-		result := insitu.RunWaves(ctx, project, args[1:]...)
-		return reportResult(stdout, stderr, result)
+	case "wave", "run":
+		return runWaves(ctx, args[1:], stdout, stderr, projectDir, provider)
 	case "task":
-		if len(args) != 2 || args[1] == "" {
-			fmt.Fprint(stderr, usage)
-			return 2
-		}
-		project, err := loadProject(ctx, projectDir, provider)
-		if err != nil {
-			return reportError(stderr, err)
-		}
-		return reportResult(stdout, stderr, insitu.RunTask(ctx, project, args[1]))
+		return runTask(ctx, args[1:], stdout, stderr, projectDir, provider)
 	case "fetch":
 		if len(args) > 2 || (len(args) == 2 && args[1] != "--sync") {
 			fmt.Fprint(stderr, usage)
@@ -122,21 +106,6 @@ func containsHelp(args []string) bool {
 		}
 	}
 	return false
-}
-
-func reportResult(stdout, stderr io.Writer, result insitu.ExecutionResult) int {
-	for _, task := range result.Tasks {
-		if task.Stdout != "" {
-			_, _ = io.WriteString(stdout, task.Stdout)
-		}
-		if task.Stderr != "" {
-			_, _ = io.WriteString(stderr, task.Stderr)
-		}
-	}
-	if result.Failed() {
-		return reportError(stderr, result.Error())
-	}
-	return 0
 }
 
 func reportError(stderr io.Writer, err error) int {

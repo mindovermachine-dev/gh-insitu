@@ -43,13 +43,13 @@ func TestSharedInventoryRunsTaskAndWaveOffline(t *testing.T) {
 		t.Fatalf("fetch exit code = %d, stderr = %q", code, stderr.String())
 	}
 	server.Close()
-	for _, args := range [][]string{{"task", "gpg-auth"}, {"wave", "setup"}} {
+	for _, args := range [][]string{{"task", "gpg-auth", "--verbose"}, {"wave", "setup", "--verbose"}} {
 		stdout.Reset()
 		stderr.Reset()
 		if code := run(args, &stdout, &stderr, dir, nil); code != 0 {
 			t.Fatalf("%v exit code = %d, stderr = %q", args, code, stderr.String())
 		}
-		if stdout.String() != "shared-inventory" {
+		if !strings.Contains(stdout.String(), "\n\nshared-inventory") {
 			t.Fatalf("%v output = %q", args, stdout.String())
 		}
 	}
