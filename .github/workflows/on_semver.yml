@@ -36,4 +36,4 @@ jobs:
         uses: ./.github/actions/prep-runner
 
       - name: Verify, build, and publish
-        run: gh insitu run release-validation trunk-worthy release-build release-publish
+        run: gh insitu wave release-validation trunk-worthy release-build release-publish

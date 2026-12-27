@@ -1,10 +1,3 @@
-# .insitu.yml - minimal TakT-ready setup
-
-defaults:
-  die-on-error: true
-  timeout: 5m
-  verbose: false
-
 inventory:
   - id: gh-auth
     name: GitHub Authentication
@@ -12,7 +5,7 @@ inventory:
 
   - id: install-gh-insitu
     name: Install gh-insitu
-    command: gh insitu --help >/dev/null 2>&1 || gh extension install devx-cafe/gh-insitu --pin 0.10.0
+    command: bash scripts/ensure-insitu.sh
 
   - id: install-gh-tt
     name: Install gh-tt
@@ -104,7 +97,7 @@ inventory:
         exit 1
       fi
 
-  - id: release-build
+  - id: build-release-binaries
     name: Build release binaries
     timeout: 10m
     command: |
@@ -117,7 +110,7 @@ inventory:
           go build -trimpath -o "release/gh-insitu-$target$suffix" ./cmd/gh-insitu
       done
 
-  - id: release-publish
+  - id: publish-release-assets
     name: Publish GitHub release
     command: |
       set -eu
@@ -180,69 +173,3 @@ inventory:
     name: "Fix all fixable prettier issues"
     command: |
       prettier --write .
-
-waves:
-  - id: post-create
-    name: Dev Container Post Create
-    parallel: false
-    checks:
-      - gh-auth
-      - install-gh-insitu
-      - install-gh-tt
-      - install-takt-shortcuts
-      - safe-repo
-      - repo-gitconfig
-      - install-markdownlint
-      - install-prettier
-      - install-cspell
-      - gpg-auth
-      - install-project-dependencies
-
-  - id: "prep-runner"
-    name: "Run to prepare GitHub runner"
-    parallel: false
-    checks:
-      - gh-auth
-      - install-gh-insitu
-      - repo-gitconfig
-      - install-markdownlint
-      - install-prettier
-      - install-cspell
-      - install-project-dependencies
-
-  - id: trunk-worthy
-    name: Minimum quality checks before commit
-    parallel: true
-    checks:
-      - cspell
-      - markdownlint
-      - prettier
-      - docs-build
-      - go-format-check
-      - go-vet
-      - go-build
-      - go-test
-
-  - id: release-validation
-    name: Validate release
-    checks:
-      - release-validate-tag
-
-  - id: release-build
-    name: Build release binaries
-    checks:
-      - release-build
-
-  - id: release-publish
-    name: Publish release
-    checks:
-      - release-publish
-
-  - id: "fix-all"
-    name: "Fix anything that can be fixed automatically"
-    parallel: false
-    checks:
-      - "fix-markdown"
-      - "fix-prettier"
-      - "go-format"
-      - "cspell"

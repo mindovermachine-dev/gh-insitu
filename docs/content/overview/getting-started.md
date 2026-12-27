@@ -118,10 +118,11 @@ in a cloud sandbox. The bootstrap requires `gh`; checks requiring GitHub access
 also require working GitHub authentication and network access. The standard
 regression command is `bash scripts/test.sh` and writes coverage output to
 `/tmp/gh-insitu-coverage.out` (override with `COVERAGE_FILE`). Run
-`gh insitu run trunk-worthy` with the
-[older InSitu extension](https://github.com/devx-cafe/gh-insitu) for the full
-gate locally and in CI; the Go checks use `GOWORK=off` and the
-published Core module. Documentation builds require
+`gh insitu wave trunk-worthy` for the full gate locally and in CI. The
+repository's `.insitu/` control files use only local inventories. Bootstrap
+installs the latest `mindovermachine-dev/gh-insitu` when absent; if the older
+extension is installed, remove it before bootstrapping. The Go checks use
+`GOWORK=off` and the published Core module. Documentation builds require
 `npm ci && npm run build`.
 
 For sibling-checkout development, create a shared workspace outside the

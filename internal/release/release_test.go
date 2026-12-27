@@ -1,12 +1,40 @@
 package release_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+var insituBinary string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "gh-insitu-release-test-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	insituBinary = filepath.Join(dir, "gh-insitu")
+	cmd := exec.Command("go", "build", "-o", insituBinary, "./cmd/gh-insitu")
+	cmd.Dir = filepath.Join("..", "..")
+	cmd.Env = append(os.Environ(), "GOWORK=off")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "build extension for release tests: %v\n%s", err, output)
+		if removeErr := os.RemoveAll(dir); removeErr != nil {
+			fmt.Fprintln(os.Stderr, removeErr)
+		}
+		os.Exit(1)
+	}
+	code := m.Run()
+	if err := os.RemoveAll(dir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		code = 1
+	}
+	os.Exit(code)
+}
 
 func TestReleaseTagValidation(t *testing.T) {
 	tests := []struct {
@@ -93,22 +121,17 @@ func TestPublishReleaseFlagsAndAssets(t *testing.T) {
 				}
 				writeFile(t, filepath.Join(repo, "release", asset), "binary", 0o755)
 			}
-			realGH, err := exec.LookPath("gh")
-			if err != nil {
-				t.Fatal(err)
-			}
 			stubDir := t.TempDir()
 			capture := filepath.Join(stubDir, "release-args")
 			writeFile(t, filepath.Join(stubDir, "gh"), `#!/bin/sh
 case "$1" in
-  insitu) exec "$REAL_GH" "$@" ;;
+  insitu) shift; exec "$INSITU_BINARY" "$@" ;;
   release) printf '%s\n' "$@" > "$GH_CAPTURE" ;;
   *) exit 1 ;;
 esac
 `, 0o755)
-			output, err := runTask(t, repo, "release-publish",
+			output, err := runTask(t, repo, "publish-release-assets",
 				"RELEASE_TAG="+tt.tag,
-				"REAL_GH="+realGH,
 				"GH_CAPTURE="+capture,
 				"PATH="+stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 			if tt.wantErr != "" {
@@ -162,7 +185,7 @@ while test "$#" -gt 0; do
 done
 exit 1
 `, 0o755)
-	output, err := runTask(t, repo, "release-build", "PATH="+stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	output, err := runTask(t, repo, "build-release-binaries", "PATH="+stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if err != nil {
 		t.Fatalf("release build failed: %v\n%s", err, output)
 	}
@@ -300,13 +323,20 @@ func prefixedAssets(names []string) []string {
 
 func newRepository(t *testing.T) string {
 	t.Helper()
-	config, err := os.ReadFile(filepath.Join("..", "..", ".insitu.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	repo := t.TempDir()
 	git(t, repo, "init", "-b", "main")
-	writeFile(t, filepath.Join(repo, ".insitu.yml"), string(config), 0o644)
+	for _, name := range []string{
+		"insitu.yml",
+		"insitu.inventory.yml",
+		"inventory/basic.inventory.yml",
+		"inventory/quality.inventory.yml",
+	} {
+		content, err := os.ReadFile(filepath.Join("..", "..", ".insitu", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(repo, ".insitu", name), string(content), 0o644)
+	}
 	writeFile(t, filepath.Join(repo, ".gitignore"), "/release/\n", 0o644)
 	commitFile(t, repo, "initial")
 	git(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
@@ -343,9 +373,10 @@ func writeFile(t *testing.T, filename, content string, mode os.FileMode) {
 
 func runTask(t *testing.T, repo, task string, env ...string) (string, error) {
 	t.Helper()
-	cmd := exec.Command("gh", "insitu", "task", task)
+	cmd := exec.Command(insituBinary, "task", task, "--verbose")
 	cmd.Dir = repo
-	cmd.Env = append(isolatedGitEnv(), env...)
+	cmd.Env = append(isolatedGitEnv(), "INSITU_BINARY="+insituBinary)
+	cmd.Env = append(cmd.Env, env...)
 	output, err := cmd.CombinedOutput()
 	return string(output), err
 }

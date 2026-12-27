@@ -6,8 +6,5 @@ if ! command -v gh >/dev/null 2>&1; then
   exit 1
 fi
 
-if ! gh insitu --help >/dev/null 2>&1; then
-  gh extension install devx-cafe/gh-insitu --pin 0.10.0
-fi
-
-gh insitu run prep-runner
+bash scripts/ensure-insitu.sh
+gh insitu wave prep-runner
