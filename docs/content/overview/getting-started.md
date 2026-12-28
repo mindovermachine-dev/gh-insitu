@@ -11,29 +11,37 @@ GitHub InSitu is a GitHub CLI extension for running task commands declared in
 
 ```sh
 gh insitu wave checks deploy
-gh insitu run checks deploy
 gh insitu task build
+gh insitu list --tasks --waves
+gh insitu wave checks --describe --detailed
 gh insitu fetch
 gh insitu fetch --sync
 ```
 
-`wave` and `run` are aliases and run only the named waves, in argument order.
-The `run` alias supports existing command lines during migration. Successful
-task output is hidden by default locally; use `--verbose` to show it. Failed
-task output is always shown. In GitHub Actions, task output is shown and each
-task receives a pending, success, or failure commit status using its ID as the
-status context. The workflow token needs `statuses: write`.
+`wave` runs named waves in argument order. Plain `list` shows waves; use
+`--tasks` and `--waves` to select categories. `wave` and `task` accept
+`--describe` to inspect without executing or posting statuses; add
+`--detailed` for commands, effective settings, directories, sources, and
+manifest/lock differences. Offline inspection reports incomplete inventories.
 
-Use `gh insitu run checks --mark-pending` in GitHub Actions to set pending
-statuses for all tasks in the selected waves without executing them. This option
-is not available outside GitHub Actions. Status-reporting failures fail the
-command rather than silently skipping a status. Both `run` and `wave` accept
-`--verbose`, `--append-only`, and `--mark-pending`; output is append-only.
+Local interactive output shows live progress and hides successful task output.
+Local non-interactive and GitHub Actions output is append-only and verbose.
+Use `--append-only` to disable live redraws, `--verbose` to show combined
+stdout and stderr, or `verbose: true` on an individual task. Quiet failures
+show stderr. `task --timeout 30s` overrides the task timeout;
+`wave --die-on-error=false` forces continuation even through nested waves,
+but any failure still produces a nonzero exit.
 
-`fetch` resolves current
-remote references and refreshes `insitu.inventory.lock`; `fetch --sync` uses the
-existing lock without resolving newer revisions. Running a task or wave never
-changes the lock.
+In GitHub Actions, each task receives a pending, success, or failure commit
+status using its ID as the context. The workflow token needs `statuses: write`.
+Use `gh insitu wave checks --mark-pending` to set pending statuses for all
+selected tasks without executing them. An unresolved selection posts nothing;
+otherwise all statuses are attempted and any failure fails the command.
+
+Only `fetch` downloads inventories. It resolves the manifest and writes a
+lock, even when there are no remote imports. `fetch --sync` reads the lock
+instead of the manifest and restores each locked folder exactly, including
+removing extra files. It requires an existing lock and never modifies it.
 
 ## Project files
 
@@ -87,10 +95,12 @@ in `insitu.yml`. The helper configures Git signing when its GPG variables are se
 its cached script must remain available for subsequent Git signing.
 
 Local-only projects do not need GitHub authentication, a lock file, or a cache.
-Remote projects require `insitu.inventory.lock`; downloads are cached under
-`.insitu.cache/` in the control-file directory. Refresh explicitly with
-`gh insitu fetch`; use `gh insitu fetch --sync` to populate missing cache content at
-already locked revisions.
+The lock selects active remote imports even when the manifest differs.
+Downloads are cached under `.insitu.cache/` in the control-file directory.
+Local tasks can run without a lock when their definitions are unambiguous;
+unavailable remote definitions that could affect a selection prevent execution.
+Local imports override remote imports, and direct project tasks override both;
+within each category later imports replace the entire earlier task.
 
 Remote inventories cache all regular files beneath the selected folder,
 preserving executable permissions. Imported task commands run with that cached
@@ -99,10 +109,25 @@ descendant files while offline. Project-local task commands continue to run
 from the project directory. Symlinks and submodules in imported folders are
 unsupported.
 
-After upgrading from a Core version that cached only the inventory document,
-run `gh insitu fetch --sync` to repopulate folder contents at the locked revisions
-before running imported tasks offline. `gh insitu fetch` also refreshes the lock
-and cache from the current remote references.
+Older lock formats are not supported. Run `gh insitu fetch` after upgrading to
+create a new lock and folder cache.
+
+## Migrating from the legacy extension
+
+Replace `gh insitu run` with `gh insitu wave`. Convert the legacy single
+`.insitu.yml` into `insitu.yml` and `insitu.inventory.yml`; move wave `checks`
+to `entries` with `id` fields. Rename task/wave ID collisions: both share one
+namespace. Waves now default to parallel execution and stop on error; set
+`parallel: false` or `die-on-error: false` where legacy behavior is needed.
+Already-running parallel tasks finish when a wave stops.
+
+Remove legacy `defaults.verbose`, which did not control legacy command output;
+use task-level `verbose: true` when needed. The legacy `--config`, `--plan`,
+`init`, `set-status`, and `boilerplate` commands or options are retired. Use
+`list` and `--describe` instead of `--plan`. Select another project with a
+subshell such as `(cd other-project && gh insitu wave checks)`. For standalone
+GitHub statuses, use `gh api --method POST repos/OWNER/REPO/statuses/SHA` with
+the desired `state`, `context`, and `description` fields.
 
 ## Trust and cache
 

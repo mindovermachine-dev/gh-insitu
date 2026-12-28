@@ -19,7 +19,7 @@ path. Apply it when making changes, not merely because the rule was loaded.
 Run these commands from the repository root before completing changes:
 
 ```sh
-gh insitu run fix-all
+gh insitu wave fix-all
 ./.githooks/pre-commit
 ```
 

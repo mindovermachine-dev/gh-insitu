@@ -33,7 +33,7 @@ esac
 case "$(uname -s)" in
   Linux) os=linux ;;
   Darwin) os=darwin ;;
-  MINGW*|MSYS*|CYGWIN*) os=windows ;;
+  MINGW*|MSYS*|CYGWIN*) echo "Windows is unsupported; use WSL" >&2; exit 1 ;;
   *) echo "unsupported operating system" >&2; exit 1 ;;
 esac
 case "$(uname -m)" in
@@ -41,11 +41,8 @@ case "$(uname -m)" in
   aarch64|arm64) arch=arm64 ;;
   *) echo "unsupported architecture" >&2; exit 1 ;;
 esac
-suffix=
-case "$os" in windows) suffix=.exe ;; esac
-
 cache=${XDG_CACHE_HOME:-${HOME:?Set HOME or XDG_CACHE_HOME}/.cache}/gh-insitu/$tag
-asset=gh-insitu-$os-$arch$suffix
+asset=gh-insitu-$os-$arch
 binary=$cache/$asset
 if [ ! -x "$binary" ]; then
   mkdir -p "$cache"

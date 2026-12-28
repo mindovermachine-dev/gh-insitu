@@ -27,13 +27,12 @@ installed, remove it first with
 `gh ext remove insitu`; both extensions use the same command name. A specific
 release, including a prerelease, can be installed with `--pin <tag>`.
 
-Precompiled releases support Linux, macOS, and Windows on amd64 and arm64.
-Task execution requires a POSIX-compatible `sh` on `PATH`, including on
-Windows.
+Precompiled releases support Linux and macOS on amd64 and arm64. Windows users
+should use WSL. Task execution requires a POSIX-compatible `sh` on `PATH`.
 
 ## Building release binaries
 
-Run `gh insitu wave release-build` from a prepared checkout to build all six
+Run `gh insitu wave release-build` from a prepared checkout to build all four
 binaries in `release/`. The same InSitu task is used by the release workflow.
 Go 1.24 or newer is required.
 

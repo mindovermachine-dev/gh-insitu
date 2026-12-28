@@ -64,6 +64,77 @@ func TestRunReturnsNonzeroForConfigurationAndExecutionFailures(t *testing.T) {
 	}
 }
 
+func TestOfflineListAndDescribe(t *testing.T) {
+	dir := project(t, `waves:
+  - id: child
+    name: Child
+    entries:
+      - id: local
+        timeout: 1s
+  - id: checks
+    name: Checks
+    entries:
+      - id: child
+`, `inventory:
+  - "@@owner/repo extra"
+  - id: local
+    name: Local task
+    command: touch ran
+    timeout: 2s
+`)
+	provider := &testProvider{}
+	statuses := fakeGitHub(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"list", "--waves", "--tasks"}, &stdout, &stderr, dir, provider); code != 0 {
+		t.Fatalf("list: code=%d stderr=%q", code, stderr.String())
+	}
+	if got := stdout.String(); !strings.Contains(got, "task local\tLocal task") ||
+		strings.Index(got, "task local") > strings.Index(got, "wave child") || !strings.Contains(stderr.String(), "incomplete") {
+		t.Fatalf("list output=%q warnings=%q", got, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"wave", "checks", "--describe", "--detailed"}, &stdout, &stderr, dir, provider); code != 0 {
+		t.Fatalf("describe: code=%d stderr=%q", code, stderr.String())
+	}
+	for _, expected := range []string{"wave checks", "wave child", "task local", "command: touch ran", "timeout=1s", "source:", "Manifest imports:", "Locked imports:"} {
+		if !strings.Contains(stdout.String(), expected) {
+			t.Errorf("description missing %q: %q", expected, stdout.String())
+		}
+	}
+	if provider.fetches != 0 || provider.resolves != 0 {
+		t.Fatalf("inspection contacted provider: %d/%d", provider.fetches, provider.resolves)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ran")); !os.IsNotExist(err) {
+		t.Fatalf("description executed task: %v", err)
+	}
+	if _, err := os.Stat(statuses); !os.IsNotExist(err) {
+		t.Fatalf("description posted statuses: %v", err)
+	}
+}
+
+func TestRetiredCommandsAndDescriptionArguments(t *testing.T) {
+	dir := project(t, "waves: []\n", "inventory:\n  - id: task\n    command: true\n")
+	for _, args := range [][]string{{"run", "checks"}, {"task", "task", "--detailed"}, {"task", "task", "--die-on-error"}, {"wave", "checks", "--timeout=1s"}} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, &stdout, &stderr, dir, nil); code == 0 {
+			t.Errorf("%v unexpectedly succeeded", args)
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"task", "--help"}, &stdout, &stderr, dir, nil); code != 0 || strings.Contains(stdout.String(), "gh insitu wave") || !strings.Contains(stdout.String(), "--timeout") {
+		t.Fatalf("task help: code=%d stdout=%q", code, stdout.String())
+	}
+}
+
+func TestSyncWithoutLockSuggestsFetch(t *testing.T) {
+	dir := project(t, "waves: []\n", "inventory: []\n")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"fetch", "--sync"}, &stdout, &stderr, dir, nil); code == 0 || !strings.Contains(stderr.String(), "run gh insitu fetch") {
+		t.Fatalf("sync without lock: code=%d stderr=%q", code, stderr.String())
+	}
+}
+
 func TestRefreshSyncAndOfflineCache(t *testing.T) {
 	dir := project(t, "waves: []\n", `inventory:
   - "@@owner/repo jobs"
@@ -91,8 +162,8 @@ func TestRefreshSyncAndOfflineCache(t *testing.T) {
 	if code := run([]string{"fetch", "--sync"}, &stdout, &stderr, dir, provider); code != 0 {
 		t.Fatalf("sync exit code = %d, stderr = %q", code, stderr.String())
 	}
-	if provider.resolves != 1 || provider.fetches != 1 {
-		t.Fatalf("sync unexpectedly contacted provider: resolve:%d fetch:%d", provider.resolves, provider.fetches)
+	if provider.resolves != 1 || provider.fetches != 2 {
+		t.Fatalf("sync did not restore locked content: resolve:%d fetch:%d", provider.resolves, provider.fetches)
 	}
 	if _, err := os.Stat(commandMarker); !os.IsNotExist(err) {
 		t.Fatalf("sync executed imported command, stat error = %v", err)
@@ -115,11 +186,8 @@ func TestRefreshSyncAndOfflineCache(t *testing.T) {
 	}
 	stdout.Reset()
 	stderr.Reset()
-	if code := run([]string{"fetch", "--sync"}, &stdout, &stderr, dir, provider); code == 0 {
-		t.Fatal("sync accepted stale lock")
-	}
-	if !strings.Contains(stderr.String(), "does not match") {
-		t.Fatalf("stale-lock error missing: %q", stderr.String())
+	if code := run([]string{"fetch", "--sync"}, &stdout, &stderr, dir, provider); code != 0 {
+		t.Fatalf("sync did not honor lock despite changed manifest: %q", stderr.String())
 	}
 }
 

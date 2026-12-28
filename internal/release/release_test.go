@@ -104,7 +104,7 @@ func TestPublishReleaseFlagsAndAssets(t *testing.T) {
 		{name: "prerelease", tag: "v1.2.3-rc.1+build.2", wantFlag: "--prerelease"},
 		{name: "build metadata", tag: "v1.2.3+build.2", wantFlag: "--draft"},
 		{name: "missing Linux asset", tag: "v1.2.3", missing: "gh-insitu-linux-amd64", wantErr: "Missing release binary"},
-		{name: "missing Windows asset", tag: "v1.2.3", missing: "gh-insitu-windows-arm64.exe", wantErr: "Missing release binary"},
+		{name: "missing macOS asset", tag: "v1.2.3", missing: "gh-insitu-darwin-arm64", wantErr: "Missing release binary"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -113,7 +113,6 @@ func TestPublishReleaseFlagsAndAssets(t *testing.T) {
 			assets := []string{
 				"gh-insitu-linux-amd64", "gh-insitu-linux-arm64",
 				"gh-insitu-darwin-amd64", "gh-insitu-darwin-arm64",
-				"gh-insitu-windows-amd64.exe", "gh-insitu-windows-arm64.exe",
 			}
 			for _, asset := range assets {
 				if tt.missing == asset {
@@ -151,6 +150,9 @@ esac
 				t.Fatal(err)
 			}
 			args := "\n" + string(data)
+			if strings.Contains(args, "windows") {
+				t.Fatalf("release includes unsupported Windows asset: %s", args)
+			}
 			for _, expected := range append([]string{"release", "create", tt.tag, "--verify-tag", "--generate-notes", "release/version.txt"}, prefixedAssets(assets)...) {
 				if !strings.Contains(args, "\n"+expected+"\n") {
 					t.Errorf("release arguments missing %q: %s", expected, args)
@@ -190,17 +192,18 @@ exit 1
 		t.Fatalf("release build failed: %v\n%s", err, output)
 	}
 	for name, target := range map[string]string{
-		"gh-insitu-linux-amd64":       "linux/amd64",
-		"gh-insitu-linux-arm64":       "linux/arm64",
-		"gh-insitu-darwin-amd64":      "darwin/amd64",
-		"gh-insitu-darwin-arm64":      "darwin/arm64",
-		"gh-insitu-windows-amd64.exe": "windows/amd64",
-		"gh-insitu-windows-arm64.exe": "windows/arm64",
+		"gh-insitu-linux-amd64":  "linux/amd64",
+		"gh-insitu-linux-arm64":  "linux/arm64",
+		"gh-insitu-darwin-amd64": "darwin/amd64",
+		"gh-insitu-darwin-arm64": "darwin/arm64",
 	} {
 		data, err := os.ReadFile(filepath.Join(repo, "release", name))
 		if err != nil || string(data) != target {
 			t.Errorf("%s = %q, error = %v; want %q", name, data, err, target)
 		}
+	}
+	if entries, err := os.ReadDir(filepath.Join(repo, "release")); err != nil || len(entries) != 4 {
+		t.Fatalf("release assets = %v, error = %v; want four supported binaries", entries, err)
 	}
 }
 

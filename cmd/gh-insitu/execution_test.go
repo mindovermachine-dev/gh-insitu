@@ -2,14 +2,18 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	insitu "github.com/mindovermachine-dev/insitu-core"
 )
 
-func TestRunAndWaveAliasesReportLocalResults(t *testing.T) {
+func TestWaveReportsLocalResults(t *testing.T) {
 	dir := project(t, `waves:
   - id: checks
     name: Quality gate
@@ -20,22 +24,21 @@ func TestRunAndWaveAliasesReportLocalResults(t *testing.T) {
     name: Passing task
     command: echo task-output; echo run >> runs
 `)
-	for _, alias := range []string{"run", "wave"} {
-		var stdout, stderr bytes.Buffer
-		if code := run([]string{alias, "checks"}, &stdout, &stderr, dir, nil); code != 0 {
-			t.Fatalf("%s exit = %d, stderr = %q", alias, code, stderr.String())
-		}
-		if got := stdout.String(); !strings.Contains(got, "Quality gate") ||
-			!strings.Contains(got, "Passing task") || !strings.Contains(got, "All checks passed") ||
-			strings.Contains(got, "task-output") {
-			t.Fatalf("%s output = %q", alias, got)
-		}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"wave", "checks"}, &stdout, &stderr, dir, nil); code != 0 {
+		t.Fatalf("wave exit = %d, stderr = %q", code, stderr.String())
+	}
+	if got := stdout.String(); !strings.Contains(got, "Quality gate") ||
+		!strings.Contains(got, "Passing task") || !strings.Contains(got, "All checks passed") ||
+		!strings.Contains(got, "task-output") {
+		t.Fatalf("wave output = %q", got)
 	}
 	runs, err := os.ReadFile(filepath.Join(dir, "runs"))
-	if err != nil || string(runs) != "run\nrun\n" {
+	if err != nil || string(runs) != "run\n" {
 		t.Fatalf("task runs = %q, err = %v", runs, err)
 	}
-	var stdout, stderr bytes.Buffer
+	stdout.Reset()
+	stderr.Reset()
 	if code := run([]string{"wave", "checks", "--mark-pending"}, &stdout, &stderr, dir, nil); code == 0 ||
 		!strings.Contains(stderr.String(), "only valid inside a GitHub Actions workflow") {
 		t.Fatalf("pending outside Actions: exit = %d, stderr = %q", code, stderr.String())
@@ -61,7 +64,7 @@ func TestMarkPendingDoesNotExecuteTasks(t *testing.T) {
 `)
 	statuses := fakeGitHub(t)
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"run", "--mark-pending", "checks"}, &stdout, &stderr, dir, nil); code != 0 {
+	if code := run([]string{"wave", "--mark-pending", "checks"}, &stdout, &stderr, dir, nil); code != 0 {
 		t.Fatalf("mark pending exit = %d, stderr = %q", code, stderr.String())
 	}
 	lines := readStatuses(t, statuses)
@@ -151,7 +154,7 @@ func TestActionsStatusIsReportedBeforeTaskFinishes(t *testing.T) {
 	})
 	var stdout, stderr bytes.Buffer
 	done := make(chan int, 1)
-	go func() { done <- run([]string{"run", "checks"}, &stdout, &stderr, dir, nil) }()
+	go func() { done <- run([]string{"wave", "checks"}, &stdout, &stderr, dir, nil) }()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		data, err := os.ReadFile(statuses)
@@ -218,11 +221,11 @@ func fakeGitHub(t *testing.T) string {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "gh")
 	script := `#!/bin/sh
+printf '%s\n' "$*" >> "$STATUS_CAPTURE"
 if [ "$FAIL_STATUS" = 1 ]; then
   echo 'status denied' >&2
   exit 1
 fi
-printf '%s\n' "$*" >> "$STATUS_CAPTURE"
 `
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -244,4 +247,61 @@ func readStatuses(t *testing.T, path string) []string {
 		t.Fatal(err)
 	}
 	return strings.Split(strings.TrimSpace(string(data)), "\n")
+}
+
+func TestMarkPendingAttemptsEveryStatusOnFailure(t *testing.T) {
+	dir := project(t, "waves:\n  - id: checks\n    entries:\n      - id: first\n      - id: second\n",
+		"inventory:\n  - id: first\n    command: true\n  - id: second\n    command: true\n")
+	statuses := fakeGitHub(t)
+	t.Setenv("FAIL_STATUS", "1")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"wave", "checks", "--mark-pending"}, &stdout, &stderr, dir, nil); code == 0 {
+		t.Fatal("failed statuses returned success")
+	}
+	if lines := readStatuses(t, statuses); len(lines) != 2 || !strings.Contains(stderr.String(), "first") || !strings.Contains(stderr.String(), "second") {
+		t.Fatalf("status attempts = %v; errors = %q", lines, stderr.String())
+	}
+}
+
+func TestMarkPendingRejectsUnresolvedSelection(t *testing.T) {
+	dir := project(t, "waves:\n  - id: checks\n    entries:\n      - id: local\n      - id: remote\n",
+		"inventory:\n  - \"@@owner/repo jobs\"\n  - id: local\n    command: true\n")
+	statuses := fakeGitHub(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"wave", "checks", "--mark-pending"}, &stdout, &stderr, dir, nil); code == 0 {
+		t.Fatal("unresolved selection returned success")
+	}
+	if _, err := os.Stat(statuses); !os.IsNotExist(err) {
+		t.Fatalf("posted partial statuses: %v", err)
+	}
+}
+
+func TestExecutionOverridesAndCombinedOutput(t *testing.T) {
+	dir := project(t, "waves:\n  - id: checks\n    parallel: false\n    entries:\n      - id: fail\n      - id: output\n",
+		"inventory:\n  - id: fail\n    command: exit 1\n    die-on-error: true\n  - id: output\n    command: \"printf a; printf b >&2; printf c\"\n  - id: slow\n    command: sleep 2\n")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"wave", "checks", "--die-on-error=false"}, &stdout, &stderr, dir, nil); code == 0 || !strings.Contains(stdout.String(), "abc") {
+		t.Fatalf("forced continuation: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"task", "slow", "--timeout=20ms"}, &stdout, &stderr, dir, nil); code == 0 || !strings.Contains(stderr.String(), "timed out") {
+		t.Fatalf("timeout: code=%d stderr=%q", code, stderr.String())
+	}
+}
+
+func TestLiveProgressAndQuietFailure(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	task := insitu.Task{ID: "test", Name: "Test"}
+	observer := newExecutionObserver(context.Background(), &stdout, &stderr, map[string]insitu.Task{"test": task}, nil, false, true, []insitu.Task{task})
+	if err := observer.TaskFinished(insitu.TaskResult{Task: "test", Stdout: "hidden", Stderr: "diagnostic", Err: errors.New("failed")}); err != nil {
+		t.Fatal(err)
+	}
+	observer.finish()
+	if got := stdout.String(); !strings.Contains(got, "Test") || !strings.Contains(got, "elapsed") || strings.Contains(got, "hidden") {
+		t.Fatalf("live output = %q", got)
+	}
+	if !strings.Contains(stderr.String(), "diagnostic") {
+		t.Fatalf("quiet failure diagnostics = %q", stderr.String())
+	}
 }
