@@ -5,3 +5,4 @@ dist/**
 release/**
 .astro/**
 .agents/skills/**
+.insitu/.insitu.cache/**

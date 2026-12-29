@@ -6,12 +6,12 @@ if ! extensions=$(gh extension list); then
   exit 1
 fi
 
-installed=$(printf '%s\n' "$extensions" | awk -F '\t' '$1 == "gh insitu" { print $2 }')
+installed=$(printf '%s\n' "$extensions" | awk -F '\t' '$1 == "gh insitu" { print ($2 == "" ? "local" : $2) }')
 case "$installed" in
   "")
     gh extension install mindovermachine-dev/gh-insitu
     ;;
-  mindovermachine-dev/gh-insitu)
+  local | mindovermachine-dev/gh-insitu)
     ;;
   *)
     echo "An incompatible gh insitu extension is installed: $installed" >&2

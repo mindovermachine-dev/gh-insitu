@@ -39,6 +39,15 @@ runs:
         go-version: "1.24.x"
         cache: false
 
+    # CI gates this checkout, so use its own adapter instead of the latest release.
+    - name: Install gh insitu from this checkout
+      shell: bash
+      run: |
+        dir="$RUNNER_TEMP/gh-insitu"
+        GOWORK=off go build -o "$dir/gh-insitu" ./cmd/gh-insitu
+        cd "$dir"
+        gh extension install .
+
     - name: Prepare runner environment
       shell: bash
       run: |

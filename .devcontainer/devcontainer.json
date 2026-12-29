@@ -16,7 +16,7 @@
       "version": "24"
     }
   },
-  "postCreateCommand": "bash scripts/bootstrap.sh && gh insitu wave post-create",
+  "postCreateCommand": "gh ext install mindovermachine-dev/gh-insitu && gh insitu fetch && gh insitu wave post-create",
   "customizations": {
     "vscode": {
       "extensions": [

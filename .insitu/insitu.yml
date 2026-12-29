@@ -3,14 +3,9 @@ defaults:
   timeout: 5m
 
 waves:
-  - id: setup
-    entries:
-      - id: gpg-auth
-
   - id: basic
     entries:
-      - id: gh-auth
-      - id: install-takt
+      - id: install-gh-tt
       - id: install-takt-shortcuts
       - id: safe-repo
       - id: gpg-auth
@@ -21,10 +16,8 @@ waves:
 
   - id: post-create
     name: Dev Container Post Create
-    parallel: false
+    parallel: true
     entries:
-      - id: gh-auth
-      - id: install-gh-insitu
       - id: install-gh-tt
       - id: install-takt-shortcuts
       - id: safe-repo
@@ -32,20 +25,18 @@ waves:
       - id: install-markdownlint
       - id: install-prettier
       - id: install-cspell
+      - id: install-remote-astro-theme
       - id: gpg-auth
-      - id: install-project-dependencies
 
   - id: prep-runner
     name: Run to prepare GitHub runner
-    parallel: false
+    parallel: true
     entries:
-      - id: gh-auth
-      - id: install-gh-insitu
       - id: repo-gitconfig
       - id: install-markdownlint
       - id: install-prettier
       - id: install-cspell
-      - id: install-project-dependencies
+      - id: install-remote-astro-theme
 
   - id: trunk-worthy
     name: Minimum quality checks before commit

@@ -290,18 +290,50 @@ func TestExecutionOverridesAndCombinedOutput(t *testing.T) {
 	}
 }
 
-func TestLiveProgressAndQuietFailure(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	task := insitu.Task{ID: "test", Name: "Test"}
-	observer := newExecutionObserver(context.Background(), &stdout, &stderr, map[string]insitu.Task{"test": task}, nil, false, true, []insitu.Task{task})
-	if err := observer.TaskFinished(insitu.TaskResult{Task: "test", Stdout: "hidden", Stderr: "diagnostic", Err: errors.New("failed")}); err != nil {
-		t.Fatal(err)
+func TestLiveProgressKeepsCompletionOrderAndPrintsFailuresLast(t *testing.T) {
+	var stdout bytes.Buffer
+	planned := []insitu.Task{{ID: "slow", Name: "Slow"}, {ID: "fast", Name: "Fast"}, {ID: "silent", Name: "Silent"}}
+	tasks := map[string]insitu.Task{"slow": planned[0], "fast": planned[1], "silent": planned[2]}
+	observer := newExecutionObserver(context.Background(), &stdout, tasks, nil, false, true, planned)
+	for _, result := range []insitu.TaskResult{
+		{Task: "fast", Output: "diagnostic\n", Err: errors.New("failed"), Duration: 100 * time.Millisecond},
+		{Task: "silent", Err: errors.New("failed")},
+		{Task: "slow", Output: "hidden", Duration: time.Second},
+	} {
+		if err := observer.TaskFinished(result); err != nil {
+			t.Fatal(err)
+		}
 	}
 	observer.finish()
-	if got := stdout.String(); !strings.Contains(got, "Test") || !strings.Contains(got, "elapsed") || strings.Contains(got, "hidden") {
+	got := stdout.String()
+	final := got[strings.LastIndex(got, "\x1b[J"):]
+	want := []string{"❌ Fast (0.1s)", "❌ Silent", "✅ Slow (1.0s)", "elapsed", "❌ Fast:\ndiagnostic\n", "❌ Silent:\n(no output)"}
+	position := 0
+	for _, part := range want {
+		next := strings.Index(final[position:], part)
+		if next < 0 {
+			t.Fatalf("missing or misplaced %q in %q", part, final)
+		}
+		position += next + len(part)
+	}
+	if strings.Contains(got, "hidden") || strings.Count(got, "diagnostic") != 1 {
 		t.Fatalf("live output = %q", got)
 	}
-	if !strings.Contains(stderr.String(), "diagnostic") {
-		t.Fatalf("quiet failure diagnostics = %q", stderr.String())
+}
+
+func TestAppendOnlyOutputShowsFailedAndVerboseTasks(t *testing.T) {
+	dir := project(t, "waves:\n  - id: checks\n    parallel: false\n    die-on-error: false\n    entries:\n      - id: quiet\n      - id: loud\n      - id: broken\n",
+		"inventory:\n  - id: quiet\n    command: printf quiet-%s output\n  - id: loud\n    command: printf loud-%s output\n    verbose: true\n  - id: broken\n    command: printf broken-%s output; false\n")
+	loaded, err := loadProject(context.Background(), dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout bytes.Buffer
+	observer := newExecutionObserver(context.Background(), &stdout, loaded.Tasks, nil, false, false, nil)
+	insitu.RunWavesWithObserver(context.Background(), loaded, observer, "checks")
+	observer.finish()
+	got := stdout.String()
+	if strings.Contains(got, "quiet-output") || !strings.Contains(got, "loud-output") || !strings.Contains(got, "broken-output") {
+		t.Fatalf("append-only output = %q", got)
 	}
 }

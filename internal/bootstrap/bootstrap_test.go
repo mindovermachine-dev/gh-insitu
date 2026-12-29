@@ -20,6 +20,7 @@ func TestBootstrapSelectsTheCorrectExtension(t *testing.T) {
 	}{
 		{name: "missing", wantInstall: true, wantWave: true},
 		{name: "already installed", installed: "mindovermachine-dev/gh-insitu", wantWave: true},
+		{name: "local build installed", installed: "local", wantWave: true},
 		{name: "legacy installed", installed: "devx-cafe/gh-insitu", wantError: "gh ext remove insitu"},
 		{name: "list fails", listFailure: true, wantError: "Unable to list"},
 		{name: "install fails", installFail: true, wantInstall: true, wantError: "install failed"},
@@ -33,13 +34,14 @@ func TestBootstrapSelectsTheCorrectExtension(t *testing.T) {
 case "$1 $2" in
   "extension list")
     if [ "$LIST_FAIL" = 1 ]; then exit 1; fi
-    if [ -n "$INSTALLED" ]; then printf 'gh insitu\t%s\tversion\n' "$INSTALLED"; fi
+    if [ "$INSTALLED" = local ]; then printf 'gh insitu\t\t\n'
+    elif [ -n "$INSTALLED" ]; then printf 'gh insitu\t%s\tversion\n' "$INSTALLED"; fi
     ;;
   "extension install")
     printf '%s\n' "$*" >> "$CALLS"
     if [ "$INSTALL_FAIL" = 1 ]; then echo 'install failed' >&2; exit 1; fi
     ;;
-  "insitu wave") printf '%s\n' "$*" >> "$CALLS" ;;
+  "insitu fetch"|"insitu wave") printf '%s\n' "$*" >> "$CALLS" ;;
   *) echo "unexpected gh command: $*" >&2; exit 1 ;;
 esac
 `
@@ -66,7 +68,7 @@ esac
 				t.Fatal(readErr)
 			}
 			install := "extension install mindovermachine-dev/gh-insitu\n"
-			wave := "insitu wave prep-runner\n"
+			wave := "insitu fetch\ninsitu wave prep-runner\n"
 			if strings.Contains(string(calls), install) != tt.wantInstall ||
 				strings.Contains(string(calls), wave) != tt.wantWave {
 				t.Fatalf("gh calls = %q, want install = %t, wave = %t", calls, tt.wantInstall, tt.wantWave)

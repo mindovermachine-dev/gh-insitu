@@ -1,5 +1,5 @@
-github.com/mindovermachine-dev/insitu-core v0.1.0 h1:7Xsg6gO5XTPe7Yr8dddPvyUflHujKjTW1B3G4Lr6ToI=
-github.com/mindovermachine-dev/insitu-core v0.1.0/go.mod h1:B2q6/4dJ58Tp2uJEY1tQg0sjkr+t/LvUadmjjIixW78=
+github.com/mindovermachine-dev/insitu-core v0.2.0 h1:3jyEHufcDMVomE+HVqq/ZmPWIs3SJIreqFi1sIkR3BM=
+github.com/mindovermachine-dev/insitu-core v0.2.0/go.mod h1:B2q6/4dJ58Tp2uJEY1tQg0sjkr+t/LvUadmjjIixW78=
 golang.org/x/sys v0.31.0 h1:ioabZlmFYtWhL+TRYpcnNlLwhyxaM9kWTDEmfnprqik=
 golang.org/x/sys v0.31.0/go.mod h1:BJP2sWEmIv4KK5OTEluFJCKSidICx8ciO85XgH3Ak8k=
 golang.org/x/term v0.30.0 h1:PQ39fJZ+mfadBm0y5WlL4vlM7Sx1Hgf13sMIY2+QS9Y=

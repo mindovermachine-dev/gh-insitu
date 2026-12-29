@@ -1,0 +1,33 @@
+version: 3
+imports:
+    - requested: '@@mindovermachine-dev/how-we-work basic'
+      location:
+        provider: github.com
+        inventory: mindovermachine-dev/how-we-work:basic
+        folder: inventory/basic
+        revision: e7f35d3086c4789f31e42f1951f7085383727b2d
+      tasks:
+        - install-gh-tt
+        - install-takt-shortcuts
+        - safe-repo
+        - repo-gitconfig
+        - install-remote-astro-theme
+        - install-cspell
+        - install-markdownlint
+        - install-prettier
+        - gpg-auth
+        - fix-markdown
+        - fix-prettier
+        - cspell
+        - markdownlint
+        - prettier
+        - docs-build
+        - docs-preview
+        - docs-dev
+        - node-install-project-dependencies
+      files:
+        gpg-container.sh:
+            digest: 3224163eeef8c1c09c19c26d65be3eb7adf07f38127740ba553131d06b3b0a1c
+            executable: true
+        inventory.yml:
+            digest: 2337215c0e4aad100f408e21f5e068bc605e77f40a0027c2b6b7ff5b6c3de534

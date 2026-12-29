@@ -2,7 +2,7 @@ module github.com/mindovermachine-dev/gh-insitu
 
 go 1.24
 
-require github.com/mindovermachine-dev/insitu-core v0.1.0
+require github.com/mindovermachine-dev/insitu-core v0.2.0
 
 require golang.org/x/term v0.30.0
 

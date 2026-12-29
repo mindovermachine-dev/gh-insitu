@@ -24,13 +24,15 @@ gh insitu fetch --sync
 `--detailed` for commands, effective settings, directories, sources, and
 manifest/lock differences. Offline inspection reports incomplete inventories.
 
-Local interactive output shows live progress and hides successful task output.
-Local non-interactive and GitHub Actions output is append-only and verbose.
-Use `--append-only` to disable live redraws, `--verbose` to show combined
-stdout and stderr, or `verbose: true` on an individual task. Quiet failures
-show stderr. `task --timeout 30s` overrides the task timeout;
-`wave --die-on-error=false` forces continuation even through nested waves,
-but any failure still produces a nonzero exit.
+In a terminal, `wave` and `task` show live progress: finished tasks in the order
+they complete, with their duration, followed by the tasks still to run. Output
+of failed tasks is printed below the list, under the task name. Successful task
+output is hidden unless the task has `verbose: true` or you pass `--verbose`.
+Local non-interactive and GitHub Actions output is append-only and verbose: each
+task's output follows its line. Use `--append-only` to disable live redraws.
+stdout and stderr of a task are always combined. `task --timeout 30s` overrides
+the task timeout; `wave --die-on-error=false` forces continuation even through
+nested waves, but any failure still produces a nonzero exit.
 
 In GitHub Actions, each task receives a pending, success, or failure commit
 status using its ID as the context. The workflow token needs `statuses: write`.
@@ -41,7 +43,8 @@ otherwise all statuses are attempted and any failure fails the command.
 Only `fetch` downloads inventories. It resolves the manifest and writes a
 lock, even when there are no remote imports. `fetch --sync` reads the lock
 instead of the manifest and restores each locked folder exactly, including
-removing extra files. It requires an existing lock and never modifies it.
+removing extra files. It requires an existing lock, never modifies it, and fails
+if the fetched content differs from the lock.
 
 ## Project files
 
@@ -96,21 +99,45 @@ its cached script must remain available for subsequent Git signing.
 
 Local-only projects do not need GitHub authentication, a lock file, or a cache.
 The lock selects active remote imports even when the manifest differs.
-Downloads are cached under `.insitu.cache/` in the control-file directory.
+Downloads are cached under `.insitu.cache/` in the control-file directory, as
+`.insitu.cache/github.com/<owner>/<repo>/<inventory>/`. The lock records the
+commit and a digest of every file, so one project can use only one revision of
+an inventory. A cache that differs from the lock is not used until
+`gh insitu fetch --sync` restores it.
 Local tasks can run without a lock when their definitions are unambiguous;
 unavailable remote definitions that could affect a selection prevent execution.
 Local imports override remote imports, and direct project tasks override both;
 within each category later imports replace the entire earlier task.
 
+## Working directory and `?/`
+
+Every task runs in the directory where you started `gh insitu`, whether it is
+defined by the project or imported, just like an npm script. To reach files
+that travel with an inventory, start the path with `?/`, which means "the folder
+of the inventory that defines this task":
+
+```yaml
+inventory:
+  - id: gpg-auth
+    command: "?/gpg-container.sh"
+```
+
+InSitu replaces `?/` with that folder's absolute path before the shell runs, at
+the start of the command or after whitespace, a quote, `=`, or a shell
+operator. Quote it when the folder may contain spaces. It works in inventory
+commands only; a script reaches its own neighbors with `$(dirname "$0")`.
+`./`, `../`, and `~/` keep their usual meaning. `--describe --detailed` shows
+the expanded command.
+
 Remote inventories cache all regular files beneath the selected folder,
-preserving executable permissions. Imported task commands run with that cached
-folder as their working directory, so they can use relative paths to
-descendant files while offline. Project-local task commands continue to run
-from the project directory. Symlinks and submodules in imported folders are
-unsupported.
+preserving executable permissions, so tasks can use them offline. Symlinks and
+submodules in imported folders are unsupported.
 
 Older lock formats are not supported. Run `gh insitu fetch` after upgrading to
-create a new lock and folder cache.
+create a new lock and folder cache. Shared inventories that called a script as
+`./script` must now use `?/script`. An old `.insitu.cache/imports/` folder can
+be deleted once nothing points into it; for `gpg-auth`, run the task again first
+so that Git's `gpg.program` moves to the new cache path.
 
 ## Migrating from the legacy extension
 
@@ -144,10 +171,11 @@ also require working GitHub authentication and network access. The standard
 regression command is `bash scripts/test.sh` and writes coverage output to
 `/tmp/gh-insitu-coverage.out` (override with `COVERAGE_FILE`). Run
 `gh insitu wave trunk-worthy` for the full gate locally and in CI. The
-repository's `.insitu/` control files use only local inventories. Bootstrap
-installs the latest `mindovermachine-dev/gh-insitu` when absent; if the older
-extension is installed, remove it before bootstrapping. The Go checks use
-`GOWORK=off` and the published Core module. Documentation builds require
+repository's `.insitu/` control files import shared and local inventories.
+Bootstrap installs the latest `mindovermachine-dev/gh-insitu` when absent and
+fetches the locked inventories; if the older extension is installed, remove it
+before bootstrapping. CI installs the extension built from the checkout instead.
+The Go checks use `GOWORK=off` and the published Core module. Documentation builds require
 `npm ci && npm run build`.
 
 For sibling-checkout development, create a shared workspace outside the

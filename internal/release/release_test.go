@@ -331,8 +331,7 @@ func newRepository(t *testing.T) string {
 	for _, name := range []string{
 		"insitu.yml",
 		"insitu.inventory.yml",
-		"inventory/basic.inventory.yml",
-		"inventory/quality.inventory.yml",
+		"inventory/go.inventory.yml",
 	} {
 		content, err := os.ReadFile(filepath.Join("..", "..", ".insitu", name))
 		if err != nil {

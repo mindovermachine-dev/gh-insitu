@@ -198,9 +198,9 @@ func TestImportedFolderRunsOfflineFromCacheAndProjectTaskUsesProjectDir(t *testi
   - "@@owner/repo jobs"
 `)
 	provider := &testProvider{folder: insitu.RemoteFolder{
-		"insitu.inventory.yml": {Content: []byte("inventory:\n  - id: cached\n    command: ./scripts/run.sh\n")},
+		"insitu.inventory.yml": {Content: []byte("inventory:\n  - id: cached\n    command: ?/scripts/run.sh\n")},
 		"payload.txt":          {Content: []byte("offline payload\n")},
-		"scripts/run.sh":       {Content: []byte("printf '%s\\n' \"$PWD\"; cat payload.txt\n"), Executable: true},
+		"scripts/run.sh":       {Content: []byte("#!/bin/sh\npwd; cat \"$(dirname \"$0\")/../payload.txt\"\n"), Executable: true},
 	}}
 
 	var stdout, stderr bytes.Buffer
@@ -211,7 +211,7 @@ func TestImportedFolderRunsOfflineFromCacheAndProjectTaskUsesProjectDir(t *testi
 		t.Fatalf("refresh calls = resolve:%d fetch:%d", provider.resolves, provider.fetches)
 	}
 
-	cacheDirs, err := filepath.Glob(filepath.Join(dir, ".insitu.cache", "imports", "*.folder", "content"))
+	cacheDirs, err := filepath.Glob(filepath.Join(dir, ".insitu.cache", "test", "owner", "repo", "jobs"))
 	if err != nil || len(cacheDirs) != 1 {
 		t.Fatalf("cached folder paths = %v, error = %v", cacheDirs, err)
 	}
@@ -220,7 +220,7 @@ func TestImportedFolderRunsOfflineFromCacheAndProjectTaskUsesProjectDir(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.RemoveAll(filepath.Dir(cacheDirs[0])); err != nil {
+	if err := os.RemoveAll(cacheDirs[0]); err != nil {
 		t.Fatal(err)
 	}
 	stdout.Reset()
@@ -238,7 +238,7 @@ func TestImportedFolderRunsOfflineFromCacheAndProjectTaskUsesProjectDir(t *testi
 	if string(lockAfterSync) != string(lockBeforeSync) {
 		t.Fatal("sync changed the remote lock")
 	}
-	cacheDirs, err = filepath.Glob(filepath.Join(dir, ".insitu.cache", "imports", "*.folder", "content"))
+	cacheDirs, err = filepath.Glob(filepath.Join(dir, ".insitu.cache", "test", "owner", "repo", "jobs"))
 	if err != nil || len(cacheDirs) != 1 {
 		t.Fatalf("synced folder paths = %v, error = %v", cacheDirs, err)
 	}
@@ -257,9 +257,9 @@ func TestImportedFolderRunsOfflineFromCacheAndProjectTaskUsesProjectDir(t *testi
 	if code := run([]string{"task", "cached", "--verbose"}, &stdout, &stderr, dir, nil); code != 0 {
 		t.Fatalf("offline imported task exit code = %d, stderr = %q", code, stderr.String())
 	}
-	want := cacheDirs[0] + "\noffline payload\n"
+	want := dir + "\noffline payload\n"
 	if got := stdout.String(); !strings.Contains(got, "\n\n"+want) {
-		t.Fatalf("offline imported task output = %q, want cached-folder output %q", got, want)
+		t.Fatalf("offline imported task output = %q, want project-directory output %q", got, want)
 	}
 	if provider.resolves != 1 || provider.fetches != 2 {
 		t.Fatalf("provider calls after offline execution = resolve:%d fetch:%d", provider.resolves, provider.fetches)
@@ -307,7 +307,7 @@ func (p *testProvider) ResolveRemote(_ context.Context, requested string) (insit
 	p.resolves++
 	return insitu.RemoteLocation{
 		ProviderIdentity:  "test",
-		InventoryIdentity: requested,
+		InventoryIdentity: strings.Replace(strings.TrimPrefix(requested, "@@"), " ", ":", 1),
 		Folder:            "jobs",
 		Revision:          "immutable-revision",
 	}, nil
@@ -318,7 +318,7 @@ func (p *testProvider) FetchRemote(_ context.Context, _ insitu.RemoteLocation) (
 	return p.folder, nil
 }
 
-func TestInsituControlFilesKeepProjectAndRemoteWorkingDirectories(t *testing.T) {
+func TestInsituControlFilesShareTheInvocationDirectory(t *testing.T) {
 	dir := project(t, "waves: []\n", "inventory:\n  - id: local\n    command: printf wrong-root-inventory\n")
 	controlDir := filepath.Join(dir, ".insitu")
 	if err := os.Mkdir(controlDir, 0o755); err != nil {
@@ -336,8 +336,8 @@ func TestInsituControlFilesKeepProjectAndRemoteWorkingDirectories(t *testing.T) 
 		}
 	}
 	provider := &testProvider{folder: insitu.RemoteFolder{
-		"inventory.yml": {Content: []byte("inventory:\n  - id: remote\n    command: ./run\n")},
-		"run":           {Content: []byte("#!/bin/sh\ncat remote-data\n"), Executable: true},
+		"inventory.yml": {Content: []byte("inventory:\n  - id: remote\n    command: ?/run\n")},
+		"run":           {Content: []byte("#!/bin/sh\ncat \"$(dirname \"$0\")/remote-data\"\n"), Executable: true},
 		"remote-data":   {Content: []byte("remote")},
 	}}
 	var stdout, stderr bytes.Buffer

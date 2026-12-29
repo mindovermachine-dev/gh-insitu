@@ -26,7 +26,7 @@ func TestSharedInventoryRunsTaskAndWaveOffline(t *testing.T) {
 				{"path": "inventory/gpg-auth/run", "type": "blob", "mode": "100755", "sha": "script"},
 			}})
 		case strings.HasSuffix(r.URL.Path, "/git/blobs/inventory"):
-			content := "inventory:\n  - id: gpg-auth\n    command: ./run\n"
+			content := "inventory:\n  - id: gpg-auth\n    command: ?/run\n"
 			_ = json.NewEncoder(w).Encode(map[string]string{"encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(content))})
 		case strings.HasSuffix(r.URL.Path, "/git/blobs/script"):
 			content := "#!/bin/sh\nprintf shared-inventory\n"
