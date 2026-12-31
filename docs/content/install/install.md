@@ -37,8 +37,9 @@ binaries in `release/`. The same InSitu task is used by the release workflow.
 Go 1.24 or newer is required.
 
 After delivery to `main`, pushing a semantic version tag on a `main` commit
-triggers the release workflow. It verifies the tag, runs the shared quality
-gate, builds the binaries, and creates a GitHub Release. Tags with a
+triggers the release workflow. It verifies the tag, builds the binaries, and
+creates a GitHub Release. By default, the tag must be annotated and GitHub
+must report both its signature and the commit's signature as verified. Tags with a
 prerelease suffix create prereleases; tags with build metadata and no
 prerelease suffix create drafts. To run the workflow manually, select the
 release tag as the workflow ref. Publishing requires repository contents and

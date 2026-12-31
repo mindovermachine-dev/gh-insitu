@@ -27,6 +27,8 @@
     "output/**",
     "config/*.yaml",
     "**/background/**",
+    "**/.insitu/**",
+    "release/**",
   ],
   "files": [
     "**/*.md",

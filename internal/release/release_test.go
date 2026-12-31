@@ -45,8 +45,8 @@ func TestReleaseTagValidation(t *testing.T) {
 	}{
 		{name: "stable", tag: "v1.2.3", setup: "tag"},
 		{name: "prerelease", tag: "1.2.3-rc.1+build.2", setup: "tag"},
-		{name: "invalid version", tag: "v01.2.3", wantErr: "Invalid semantic version"},
-		{name: "invalid prerelease", tag: "v1.2.3-rc.01", wantErr: "Invalid semantic version"},
+		{name: "invalid version", tag: "v01.2.3", setup: "tag", wantErr: "Invalid semantic version"},
+		{name: "invalid prerelease", tag: "v1.2.3-rc.01", setup: "tag", wantErr: "Invalid semantic version"},
 		{name: "missing tag", tag: "v1.2.3", wantErr: "Release tag does not exist"},
 		{name: "wrong checkout", tag: "v1.2.3", setup: "wrong-checkout", wantErr: "Check out release tag"},
 		{name: "not on main", tag: "v1.2.3", setup: "not-on-main", wantErr: "is not on origin/main"},
@@ -69,7 +69,8 @@ func TestReleaseTagValidation(t *testing.T) {
 				git(t, repo, "tag", tt.tag)
 				writeFile(t, filepath.Join(repo, "untracked"), "change", 0o644)
 			}
-			output, err := runTask(t, repo, "release-validate-tag", "RELEASE_TAG="+tt.tag)
+			output, err := runTask(t, repo, "validate-release-tag", "RELEASE_TAG="+tt.tag,
+				"VERIFY_TAG_SIGNED=false", "VERIFY_COMMIT_SIGNED=false")
 			if tt.wantErr == "" {
 				if err != nil {
 					t.Fatalf("validation failed: %v\n%s", err, output)
@@ -87,8 +88,69 @@ func TestReleaseValidationIgnoresParentGitEnvironment(t *testing.T) {
 	t.Setenv("GIT_INDEX_FILE", filepath.Join(t.TempDir(), "index"))
 	repo := newRepository(t)
 	git(t, repo, "tag", "v1.2.3")
-	if output, err := runTask(t, repo, "release-validate-tag", "RELEASE_TAG=v1.2.3"); err != nil {
+	if output, err := runTask(t, repo, "validate-release-tag", "RELEASE_TAG=v1.2.3",
+		"VERIFY_TAG_SIGNED=false", "VERIFY_COMMIT_SIGNED=false"); err != nil {
 		t.Fatalf("validation with inherited Git environment: %v\n%s", err, output)
+	}
+}
+
+func TestReleaseTagValidationUsesGitHubVerification(t *testing.T) {
+	repo := newRepository(t)
+	git(t, repo, "-c", "user.name=Release Test", "-c", "user.email=release@example.invalid",
+		"tag", "-a", "v1.2.3", "-m", "release")
+	git(t, repo, "tag", "v1.2.4")
+	stubDir := t.TempDir()
+	writeFile(t, filepath.Join(stubDir, "gh"), `#!/bin/sh
+test "$1" = api && test "$3" = --jq && test "$4" = .verification.verified || exit 2
+case "$2" in
+  "repos/{owner}/{repo}/git/tags/$(git rev-parse "refs/tags/$RELEASE_TAG")") result=$TAG_RESULT ;;
+  "repos/{owner}/{repo}/git/commits/$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")") result=$COMMIT_RESULT ;;
+  *) exit 2 ;;
+esac
+if [ "$result" = error ]; then
+  echo "API unavailable" >&2
+  exit 1
+fi
+printf '%s\n' "$result"
+`, 0o755)
+	for _, tt := range []struct {
+		name         string
+		tag          string
+		tagResult    string
+		commitResult string
+		env          []string
+		wantErr      string
+	}{
+		{name: "verified", tagResult: "true", commitResult: "true"},
+		{name: "unverified tag", tagResult: "false", commitResult: "true", wantErr: "not verified"},
+		{name: "unverified commit", tagResult: "true", commitResult: "false", wantErr: "not verified"},
+		{name: "missing verification", tagResult: "null", commitResult: "true", wantErr: "not verified"},
+		{name: "tag API failure", tagResult: "error", commitResult: "true", wantErr: "API unavailable"},
+		{name: "commit API failure", tagResult: "true", commitResult: "error", wantErr: "API unavailable"},
+		{name: "lightweight tag", tag: "v1.2.4", tagResult: "true", commitResult: "true", wantErr: "must be an annotated tag"},
+		{name: "checks disabled", tag: "v1.2.4", tagResult: "error", commitResult: "error", env: []string{"VERIFY_TAG_SIGNED=false", "VERIFY_COMMIT_SIGNED=false"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tag := tt.tag
+			if tag == "" {
+				tag = "v1.2.3"
+			}
+			env := append([]string{
+				"RELEASE_TAG=" + tag,
+				"TAG_RESULT=" + tt.tagResult,
+				"COMMIT_RESULT=" + tt.commitResult,
+				"PATH=" + stubDir + string(os.PathListSeparator) + os.Getenv("PATH"),
+				"VERIFY_TAG_SIGNED=true",
+				"VERIFY_COMMIT_SIGNED=true",
+			}, tt.env...)
+			output, err := runTask(t, repo, "validate-release-tag", env...)
+			if tt.wantErr == "" && err != nil {
+				t.Fatalf("validation failed: %v\n%s", err, output)
+			}
+			if tt.wantErr != "" && (err == nil || !strings.Contains(output, tt.wantErr)) {
+				t.Fatalf("validation error = %v, output = %q; want %q", err, output, tt.wantErr)
+			}
+		})
 	}
 }
 
@@ -124,7 +186,16 @@ func TestPublishReleaseFlagsAndAssets(t *testing.T) {
 			capture := filepath.Join(stubDir, "release-args")
 			writeFile(t, filepath.Join(stubDir, "gh"), `#!/bin/sh
 case "$1" in
-  insitu) shift; exec "$INSITU_BINARY" "$@" ;;
+  tt) printf 'v1.0.0\n' ;;
+  semver)
+    while test "$#" -gt 0; do
+      if test "$1" = --filename; then
+        printf 'release notes\n' > "$2"
+        break
+      fi
+      shift
+    done
+    ;;
   release) printf '%s\n' "$@" > "$GH_CAPTURE" ;;
   *) exit 1 ;;
 esac
@@ -153,7 +224,7 @@ esac
 			if strings.Contains(args, "windows") {
 				t.Fatalf("release includes unsupported Windows asset: %s", args)
 			}
-			for _, expected := range append([]string{"release", "create", tt.tag, "--verify-tag", "--generate-notes", "release/version.txt"}, prefixedAssets(assets)...) {
+			for _, expected := range []string{"release", "create", tt.tag, "--verify-tag", "--notes-file", "release/release-note.txt", "--title", "release/*"} {
 				if !strings.Contains(args, "\n"+expected+"\n") {
 					t.Errorf("release arguments missing %q: %s", expected, args)
 				}
@@ -187,7 +258,7 @@ while test "$#" -gt 0; do
 done
 exit 1
 `, 0o755)
-	output, err := runTask(t, repo, "build-release-binaries", "PATH="+stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	output, err := runWave(t, repo, "release-build", "PATH="+stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if err != nil {
 		t.Fatalf("release build failed: %v\n%s", err, output)
 	}
@@ -207,123 +278,6 @@ exit 1
 	}
 }
 
-func TestPrereleaseBootstrapDownloadsAndCachesBinary(t *testing.T) {
-	dir := t.TempDir()
-	script, err := os.ReadFile(filepath.Join("..", "..", "gh-insitu"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	bootstrap := filepath.Join(dir, "gh-insitu")
-	writeFile(t, bootstrap, string(script), 0o755)
-	stubs := filepath.Join(dir, "stubs")
-	writeFile(t, filepath.Join(stubs, "git"), "#!/bin/sh\nprintf v0.1.0-alpha2\n", 0o755)
-	writeFile(t, filepath.Join(stubs, "uname"), `#!/bin/sh
-case "$1" in
-  -s) printf Linux ;;
-  -m) printf aarch64 ;;
-esac
-`, 0o755)
-	gh := filepath.Join(stubs, "gh")
-	writeFile(t, gh, `#!/bin/sh
-test "$1" = release && test "$2" = download || exit 1
-while test "$#" -gt 0; do
-  case "$1" in
-    --dir) dir=$2; shift 2 ;;
-    --pattern) asset=$2; shift 2 ;;
-    *) shift ;;
-  esac
-done
-printf x >> "$BOOTSTRAP_LOG"
-printf '#!/bin/sh\nprintf "%%s" "$*"\n' > "$dir/$asset"
-`, 0o755)
-	log := filepath.Join(dir, "downloads")
-	run := func() string {
-		t.Helper()
-		cmd := exec.Command(bootstrap, "wave", "check")
-		cmd.Env = append(isolatedGitEnv(),
-			"GH_PATH="+gh,
-			"BOOTSTRAP_LOG="+log,
-			"XDG_CACHE_HOME="+filepath.Join(dir, "cache"),
-			"PATH="+stubs+string(os.PathListSeparator)+os.Getenv("PATH"))
-		output, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("bootstrap failed: %v\n%s", err, output)
-		}
-		return string(output)
-	}
-	for range 2 {
-		if output := run(); output != "wave check" {
-			t.Fatalf("bootstrap output = %q", output)
-		}
-	}
-	data, err := os.ReadFile(log)
-	if err != nil || string(data) != "x" {
-		t.Fatalf("download log = %q, error = %v; want one download", data, err)
-	}
-
-	writeFile(t, gh, "#!/bin/sh\nexit 1\n", 0o755)
-	cmd := exec.Command(bootstrap, "wave", "check")
-	cmd.Env = append(isolatedGitEnv(),
-		"GH_PATH="+gh,
-		"XDG_CACHE_HOME="+filepath.Join(dir, "failed-cache"),
-		"PATH="+stubs+string(os.PathListSeparator)+os.Getenv("PATH"))
-	output, err := cmd.CombinedOutput()
-	if err == nil || !strings.Contains(string(output), "failed to download gh-insitu-linux-arm64") {
-		t.Fatalf("download error = %v, output = %q", err, output)
-	}
-}
-
-func TestPrereleaseBootstrapRejectsUntaggedPin(t *testing.T) {
-	dir := t.TempDir()
-	script, err := os.ReadFile(filepath.Join("..", "..", "gh-insitu"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	bootstrap := filepath.Join(dir, "gh-insitu")
-	writeFile(t, bootstrap, string(script), 0o755)
-	writeFile(t, filepath.Join(dir, ".pin-deadbeef"), "", 0o644)
-	stubs := filepath.Join(dir, "stubs")
-	writeFile(t, filepath.Join(stubs, "git"), "#!/bin/sh\nexit 1\n", 0o755)
-	cmd := exec.Command(bootstrap, "--help")
-	cmd.Env = append(isolatedGitEnv(), "PATH="+stubs+string(os.PathListSeparator)+os.Getenv("PATH"))
-	output, err := cmd.CombinedOutput()
-	if err == nil || !strings.Contains(string(output), "must have a release tag") {
-		t.Fatalf("untagged pin error = %v, output = %q", err, output)
-	}
-}
-
-func TestPrereleaseBootstrapSelectsLatestRelease(t *testing.T) {
-	dir := t.TempDir()
-	script, err := os.ReadFile(filepath.Join("..", "..", "gh-insitu"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	bootstrap := filepath.Join(dir, "gh-insitu")
-	writeFile(t, bootstrap, string(script), 0o755)
-	stubs := filepath.Join(dir, "stubs")
-	writeFile(t, filepath.Join(stubs, "git"), "#!/bin/sh\nexit 1\n", 0o755)
-	writeFile(t, filepath.Join(stubs, "uname"), "#!/bin/sh\ncase \"$1\" in -s) echo Linux;; -m) echo x86_64;; esac\n", 0o755)
-	gh := filepath.Join(stubs, "gh")
-	writeFile(t, gh, "#!/bin/sh\nif [ \"$2\" = list ]; then echo v0.1.0-alpha2; else exit 1; fi\n", 0o755)
-	cmd := exec.Command(bootstrap, "--help")
-	cmd.Env = append(isolatedGitEnv(),
-		"GH_PATH="+gh,
-		"XDG_CACHE_HOME="+filepath.Join(dir, "cache"),
-		"PATH="+stubs+string(os.PathListSeparator)+os.Getenv("PATH"))
-	output, err := cmd.CombinedOutput()
-	if err == nil || !strings.Contains(string(output), "failed to download gh-insitu-linux-amd64 for v0.1.0-alpha2") {
-		t.Fatalf("latest release error = %v, output = %q", err, output)
-	}
-}
-
-func prefixedAssets(names []string) []string {
-	result := make([]string, len(names))
-	for i, name := range names {
-		result[i] = "release/" + name
-	}
-	return result
-}
-
 func newRepository(t *testing.T) string {
 	t.Helper()
 	repo := t.TempDir()
@@ -331,7 +285,9 @@ func newRepository(t *testing.T) string {
 	for _, name := range []string{
 		"insitu.yml",
 		"insitu.inventory.yml",
-		"inventory/go.inventory.yml",
+		"inventory/go/go.inventory.yml",
+		"inventory/go/verify-tag.sh",
+		"inventory/go/publish-release.sh",
 	} {
 		content, err := os.ReadFile(filepath.Join("..", "..", ".insitu", name))
 		if err != nil {
@@ -375,7 +331,17 @@ func writeFile(t *testing.T, filename, content string, mode os.FileMode) {
 
 func runTask(t *testing.T, repo, task string, env ...string) (string, error) {
 	t.Helper()
-	cmd := exec.Command(insituBinary, "task", task, "--verbose")
+	return runInsitu(t, repo, "task", task, env...)
+}
+
+func runWave(t *testing.T, repo, wave string, env ...string) (string, error) {
+	t.Helper()
+	return runInsitu(t, repo, "wave", wave, env...)
+}
+
+func runInsitu(t *testing.T, repo, kind, id string, env ...string) (string, error) {
+	t.Helper()
+	cmd := exec.Command(insituBinary, kind, id, "--verbose")
 	cmd.Dir = repo
 	cmd.Env = append(isolatedGitEnv(), "INSITU_BINARY="+insituBinary)
 	cmd.Env = append(cmd.Env, env...)

@@ -8,7 +8,10 @@
   fast-forward = only
 
 [commit]
-  gpgsign = false
+  gpgsign = true
+
+[tag]
+  gpgSign = true
 
 [alias]
   undo-commit = reset --soft HEAD^

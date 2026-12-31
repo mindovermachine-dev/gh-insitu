@@ -28,6 +28,14 @@ waves:
       - id: install-remote-astro-theme
       - id: gpg-auth
 
+  - id: gh-local-install
+    name: Install GitHub CLI extension locally
+    parallel: false
+    entries:
+      - id: go-work
+      - id: go-build
+      - id: gh-install-from-repo
+
   - id: prep-runner
     name: Run to prepare GitHub runner
     parallel: true
@@ -37,6 +45,8 @@ waves:
       - id: install-prettier
       - id: install-cspell
       - id: install-remote-astro-theme
+      - id: install-gh-tt
+      - id: install-takt-shortcuts
 
   - id: trunk-worthy
     name: Minimum quality checks before commit
@@ -51,15 +61,23 @@ waves:
       - id: go-build
       - id: go-test
 
-  - id: release-validation
-    name: Validate release
+  - id: release
+    name: Build and publish release
     entries:
-      - id: release-validate-tag
+      - id: validate-release-tag
+      - id: release-build
+      - id: publish-release-assets
+        needs:
+          - release-build
+          - validate-release-tag
 
   - id: release-build
     name: Build release binaries
     entries:
-      - id: build-release-binaries
+      - id: build-darwin-arm64
+      - id: build-darwin-amd64
+      - id: build-linux-amd64
+      - id: build-linux-arm64
 
   - id: release-publish
     name: Publish release
@@ -68,9 +86,12 @@ waves:
 
   - id: fix-all
     name: Fix anything that can be fixed automatically
-    parallel: false
+    parallel: true
     entries:
+      - id: cspell
       - id: fix-markdown
       - id: fix-prettier
       - id: go-format
-      - id: cspell
+        needs:
+          - fix-prettier
+          - fix-markdown

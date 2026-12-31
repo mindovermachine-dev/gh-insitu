@@ -1,0 +1,105 @@
+inventory:
+  - id: go-format
+    name: Format Go sources
+    command: gofmt -w cmd internal
+
+  - id: go-format-check
+    name: Check Go formatting
+    command: test -z "$(gofmt -l cmd internal)"
+
+  - id: go-vet
+    name: Vet Go sources
+    command: go vet ./...
+
+  - id: go-work
+    name: Set up go.work
+    command: |
+      set -eu
+      gowork=$(go env GOWORK)
+      case "$gowork" in
+        */go.work) ;;
+        *)
+          (
+            cd ..
+            if [ -f go.work ]; then
+              GOWORK= go work use ./insitu-core ./gh-insitu
+            else
+              GOWORK= go work init ./insitu-core ./gh-insitu
+            fi
+          )
+          ;;
+      esac
+
+  - id: go-build
+    name: Build Go extension
+    command: |
+      go build ./...
+      go build -o gh-insitu ./cmd/gh-insitu
+
+  - id: go-test
+    name: Run Go regression tests with coverage
+    command: bash scripts/test.sh
+
+  - id: gh-install-from-repo
+    name: Install GitHub CLI extension from locally built executable
+    command: |
+      if [ -x "./gh-insitu" ]; then
+        gh ext remove insitu || true && \
+        gh ext install .
+      else
+        echo "Executable ./gh-insitu not found" >&2
+        exit 1
+      fi
+
+  - id: validate-release-tag
+    name: Validate release tag
+    command: |
+      . .insitu/inventory/go/verify-tag.sh
+
+  - id: build-release-binaries
+    name: Build release binaries
+    timeout: 10m
+    command: |
+      set -eu
+      mkdir -p release
+      for target in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
+        GOOS="${target%-*}" GOARCH="${target#*-}" CGO_ENABLED=0 GOWORK=off \
+          go build -trimpath -o "release/gh-insitu-$target" ./cmd/gh-insitu
+      done
+
+  - id: build-darwin-arm64
+    name: Build Darwin ARM64 binary
+    command: |
+      set -eu
+      mkdir -p release
+      GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 GOWORK=off \
+        go build -trimpath -o "release/gh-insitu-darwin-arm64" ./cmd/gh-insitu
+
+  - id: build-darwin-amd64
+    name: Build Darwin AMD64 binary
+    command: |
+      set -eu
+      mkdir -p release
+      GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 GOWORK=off \
+        go build -trimpath -o "release/gh-insitu-darwin-amd64" ./cmd/gh-insitu
+
+  - id: build-linux-amd64
+    name: Build Linux AMD64 binary
+    command: |
+      set -eu
+      mkdir -p release
+      GOOS=linux GOARCH=amd64 CGO_ENABLED=0 GOWORK=off \
+        go build -trimpath -o "release/gh-insitu-linux-amd64" ./cmd/gh-insitu
+
+  - id: build-linux-arm64
+    name: Build Linux ARM64 binary
+    command: |
+      set -eu
+      mkdir -p release
+      GOOS=linux GOARCH=arm64 CGO_ENABLED=0 GOWORK=off \
+        go build -trimpath -o "release/gh-insitu-linux-arm64" ./cmd/gh-insitu
+
+  - id: publish-release-assets
+    name: Publish GitHub release
+    command: |
+      . .insitu/inventory/go/publish-release.sh
