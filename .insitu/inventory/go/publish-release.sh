@@ -22,8 +22,7 @@ printf 'Build from %s\nTag: %s\nCommit: %s\n' \
   "github.com/mindovermachine-dev/gh-insitu" "$RELEASE_TAG" "$commit" > "$RELEASE_DIR/version.txt"
 
 # generate the release note 
-gh semver note --from `gh tt semver --prefix v` --to "$RELEASE_TAG" --filename "$RELEASE_DIR/release-note.txt"
-
+gh semver note --prefix v --to v0.1.2 --filename "$RELEASE_DIR/release-note.txt"
 
 # prepare the arguments for the gh release create command
 set -- --verify-tag --notes-file "$RELEASE_DIR/release-note.txt" --title "$RELEASE_TAG"
@@ -33,6 +32,5 @@ case "${RELEASE_TAG%%+*}" in
   *-*) set -- "$@" --prerelease ;;
   *) case "$RELEASE_TAG" in *+*) set -- "$@" --draft ;; esac ;;
 esac
-
 
 gh release create "$RELEASE_TAG" "$@" "$RELEASE_DIR/*"
